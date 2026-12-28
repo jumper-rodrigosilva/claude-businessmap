@@ -1,0 +1,11 @@
+{
+  "name": "claude-businessmap",
+  "owner": { "name": "jumper-rodrigosilva" },
+  "plugins": [
+    {
+      "name": "businessmap",
+      "source": "./plugins/businessmap",
+      "description": "Reduz o gasto de tokens do MCP do Business Map: a descrição dos cards fica em arquivo, fora da conversa."
+    }
+  ]
+}

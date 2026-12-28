@@ -1,0 +1,14 @@
+{
+  "name": "businessmap",
+  "version": "0.1.0",
+  "description": "Reduz o gasto de tokens do MCP do Business Map: a descrição dos cards fica em arquivo, fora da conversa.",
+  "author": { "name": "jumper-rodrigosilva" },
+  "userConfig": {
+    "keepDays": {
+      "type": "number",
+      "title": "Dias para guardar os cards",
+      "description": "Apaga do computador as cópias dos cards parados há mais dias que isso. Não mexe no Business Map.",
+      "default": 7
+    }
+  }
+}
