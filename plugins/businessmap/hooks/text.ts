@@ -53,7 +53,7 @@ export function diff(before: string, after: string): string {
   while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++
   a = a.slice(start, a.length - end)
   b = b.slice(start, b.length - end)
-  if (!a.length && !b.length) return 'sem mudança'
+  if (!a.length && !b.length) return 'no change'
 
   const width = b.length + 1
   const out: string[] = []
@@ -81,5 +81,5 @@ export function diff(before: string, after: string): string {
     }
   }
   const text = out.join('\n')
-  return text.length <= MAX_DIFF ? text : `${text.slice(0, MAX_DIFF)}\n[diff cortado]`
+  return text.length <= MAX_DIFF ? text : `${text.slice(0, MAX_DIFF)}\n[diff truncated]`
 }

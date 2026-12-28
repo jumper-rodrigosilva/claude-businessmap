@@ -43,7 +43,7 @@ The `.businessmap/` folder is created on first use and is kept out of git from t
 
 ## Safeguards
 - A card must have been read less than 1 hour ago to be edited through the file. This avoids overwriting someone else's change.
-- Reading a card again does not lose an unsent draft: it is kept in `<id>.anterior.html`.
+- Reading a card again does not lose an unsent draft: it is kept in `<id>.previous.html`.
 - If the plugin fails during a read, the original Businessmap response goes through untouched.
 
 ## Development

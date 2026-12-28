@@ -4,7 +4,7 @@ import { diff, plain } from '../hooks/text'
 
 const DAY = 86_400_000
 const NOW = 100 * DAY
-const HTML = `<h3>Critérios</h3><ul><li><p>Primeiro &eacute; &amp; ok</p></li><li>Segundo</li></ul><p>${'texto '.repeat(120)}</p>`
+const HTML = `<h3>Criteria</h3><ul><li><p>First caf&eacute; &amp; ok</p></li><li>Second</li></ul><p>${'text '.repeat(120)}</p>`
 
 type File = { text: string; at: number }
 
@@ -55,16 +55,16 @@ test('reading keeps the description in files, outside git', async ($, on) => {
   expect(cards[0].description).toMatch(/\.businessmap\/7\.txt/)
   expect(cards[0].description.length < 260).toBe(true)
   expect(files.get('/proj/.businessmap/7.html')?.text).toBe(HTML)
-  expect(files.get('/proj/.businessmap/7.txt')?.text).toMatch(/- Primeiro é & ok\n- Segundo/)
+  expect(files.get('/proj/.businessmap/7.txt')?.text).toMatch(/- First café & ok\n- Second/)
   expect(files.get('/proj/.businessmap/.gitignore')?.text).toBe('*\n')
 })
 
 test('a short description stays in the conversation', async ($, on) => {
   const { answers } = world(on)
-  answers.push({ cards: [{ card_id: 7, description: '<p>curta</p>' }] })
+  answers.push({ cards: [{ card_id: 7, description: '<p>short</p>' }] })
   const { cards } = await run($, read, { card_ids: [7] })
-  expect(cards[0].description).toBe('<p>curta</p>')
-  expect(cards[0].como_editar).toMatch(/@file/)
+  expect(cards[0].description).toBe('<p>short</p>')
+  expect(cards[0].how_to_edit).toMatch(/@file/)
 })
 
 test('windows paths', async ($, on) => {
@@ -76,21 +76,21 @@ test('windows paths', async ($, on) => {
 
 test('@file sends the edited file, whatever the connection is called', async ($, on) => {
   const { files, sent } = world(on)
-  files.set('/proj/.businessmap/7.html', { text: '<p>nova</p>', at: NOW })
-  files.set('/proj/.businessmap/7.base.html', { text: '<p>velha</p>', at: NOW - 1000 })
+  files.set('/proj/.businessmap/7.html', { text: '<p>new</p>', at: NOW })
+  files.set('/proj/.businessmap/7.base.html', { text: '<p>old</p>', at: NOW - 1000 })
   const ran = await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }, { card_id: 8, title: 'x' }] })
   expect(ran.deny).toBe(undefined)
-  expect(sent[0]?.cards).toEqual([{ card_id: 7, description: '<p>nova</p>', text_format: 'html' }, { card_id: 8, title: 'x' }])
+  expect(sent[0]?.cards).toEqual([{ card_id: 7, description: '<p>new</p>', text_format: 'html' }, { card_id: 8, title: 'x' }])
 })
 
 test('@file is refused without a copy, with an old copy and on a new card', async ($, on) => {
   const { files, sent } = world(on)
-  expect((await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }] })).deny).toMatch(/leia o card/)
-  files.set('/proj/.businessmap/7.html', { text: '<p>nova</p>', at: NOW })
-  files.set('/proj/.businessmap/7.base.html', { text: '<p>velha</p>', at: NOW - 2 * 3_600_000 })
-  expect((await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }] })).deny).toMatch(/1 hora/)
+  expect((await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }] })).deny).toMatch(/read the card/)
+  files.set('/proj/.businessmap/7.html', { text: '<p>new</p>', at: NOW })
+  files.set('/proj/.businessmap/7.base.html', { text: '<p>old</p>', at: NOW - 2 * 3_600_000 })
+  expect((await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }] })).deny).toMatch(/1 hour/)
   const create = 'mcp__businessmap__create_card_batch'
-  expect((await $.tool.call({ tool: create, cards: [{ title: 'n', description: '@file' }] })).deny).toMatch(/já existe/)
+  expect((await $.tool.call({ tool: create, cards: [{ title: 'n', description: '@file' }] })).deny).toMatch(/already exists/)
   expect(sent.length).toBe(0)
 })
 
@@ -105,36 +105,36 @@ test('an update answers the main fields and what changed', async ($, on) => {
   ])
   const out = await run($, update, { cards: [] })
   expect(out[0]).toEqual({ card_id: 7, title: 'T', description_diff: '-<p>b</p>\n+<p>c</p>' })
-  expect(out[1].resultado).toBe('nenhuma mudança')
-  expect(out[2].ALERTA).toMatch(/restaure/)
+  expect(out[1].result).toBe('no change')
+  expect(out[2].WARNING).toMatch(/restore/)
   expect(files.get('/proj/.businessmap/7.base.html')?.text).toBe('<p>a</p><p>c</p>')
 })
 
 test('reading again keeps an unsent draft', async ($, on) => {
   const { files, answers } = world(on)
-  files.set('/proj/.businessmap/7.html', { text: 'rascunho', at: NOW })
-  files.set('/proj/.businessmap/7.base.html', { text: 'antes', at: NOW })
+  files.set('/proj/.businessmap/7.html', { text: 'draft', at: NOW })
+  files.set('/proj/.businessmap/7.base.html', { text: 'before', at: NOW })
   answers.push({ cards: [{ card_id: 7, description: HTML }] })
   const { cards } = await run($, read, { card_ids: [7] })
-  expect(cards[0].description).toMatch(/7\.anterior\.html/)
-  expect(files.get('/proj/.businessmap/7.anterior.html')?.text).toBe('rascunho')
+  expect(cards[0].description).toMatch(/7\.previous\.html/)
+  expect(files.get('/proj/.businessmap/7.previous.html')?.text).toBe('draft')
 })
 
 test('cleans only cards idle for more than 7 days', async ($, on) => {
   const { files, answers } = world(on)
   const put = (name: string, days: number) => files.set(`/proj/.businessmap/${name}`, { text: 'x', at: NOW - days * DAY })
-  put('1.html', 8), put('1.base.html', 9), put('2.html', 6), put('2.base.html', 20), put('notas.md', 90)
+  put('1.html', 8), put('1.base.html', 9), put('2.html', 6), put('2.base.html', 20), put('notes.md', 90)
   answers.push({ cards: [{ card_id: 7, description: HTML }] })
   await run($, read, { card_ids: [7] })
   const names = [...files.keys()].map(path => path.split('/').pop())
   expect(names.includes('1.html') || names.includes('1.base.html')).toBe(false)
-  expect(names.includes('2.html') && names.includes('2.base.html') && names.includes('notas.md')).toBe(true)
+  expect(names.includes('2.html') && names.includes('2.base.html') && names.includes('notes.md')).toBe(true)
 })
 
 test('another server with a _batch tool is left alone', async ($, on) => {
   const { files, answers } = world(on)
   answers.push({ items: [1] })
-  const ran = await $.tool.run({ tool: 'mcp__outro__get_items_batch', tool_use_id: 't' } as any)
+  const ran = await $.tool.run({ tool: 'mcp__other__get_items_batch', tool_use_id: 't' } as any)
   expect(ran.content).toBe(undefined)
   expect(files.size).toBe(0)
 })
@@ -151,7 +151,7 @@ test('/businessmap shows the connection and the savings', async ($, on) => {
 
 test('text helpers', () => {
   expect(plain('<table><tr><td><p>a</p></td><td>b</td></tr></table>')).toBe('a | b\n')
-  expect(plain('<a target="_blank" href="http://x">nome</a> &#39;q&#x27;')).toBe("nome (http://x) 'q'\n")
-  expect(diff('<p>a</p>', '<p>a</p>')).toBe('sem mudança')
+  expect(plain('<a target="_blank" href="http://x">name</a> &#39;q&#x27;')).toBe("name (http://x) 'q'\n")
+  expect(diff('<p>a</p>', '<p>a</p>')).toBe('no change')
   expect(diff('<p>1</p><p>2</p><p>3</p>', '<p>1</p><p>3</p><p>4</p>')).toBe('-<p>2</p>\n+<p>4</p>')
 })

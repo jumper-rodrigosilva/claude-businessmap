@@ -10,7 +10,7 @@ const MARK = '@file'
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 const SHORT = 500
-const CARD_FILE = /^(\d+)(?:\.(?:base|anterior))?\.(?:html|txt)$/
+const CARD_FILE = /^(\d+)(?:\.(?:base|previous))?\.(?:html|txt)$/
 const KEEP = [
   'card_id', 'title', 'column_id', 'lane_id', 'owner_user_id', 'co_owner_ids',
   'size', 'deadline', 'is_blocked', 'revision', 'last_modified',
@@ -25,7 +25,7 @@ async function place($: EngineInterface) {
   const dir = `${root.replace(/[\\/]$/, '')}/${FOLDER}`
   const shown = (await $.session.cwd()) === root ? FOLDER : dir
   const file = (base: string, id: unknown, suffix: string) => {
-    if (!/^\d+$/.test(String(id))) throw new Error(`card_id inválido: ${String(id)}`)
+    if (!/^\d+$/.test(String(id))) throw new Error(`invalid card_id: ${String(id)}`)
     return `${base}/${String(id)}${suffix}`
   }
   return {
@@ -45,7 +45,7 @@ async function setUp($: EngineInterface, at: Place) {
   const ignore = `${at.dir}/.gitignore`
   if (await $.fs.exists(ignore)) return
   await $.fs.write(ignore, '*\n')
-  $.ui.toast(`Business Map: os cards lidos ficam em ${FOLDER}/, fora do git. Veja /businessmap.`)
+  $.ui.toast(`Businessmap: the cards you read are saved in ${FOLDER}/, outside git. See /businessmap.`)
 }
 
 async function save($: EngineInterface, at: Place, id: unknown, html: string) {
@@ -58,8 +58,8 @@ async function keepDraft($: EngineInterface, at: Place, id: unknown, html: strin
   const draft = await readIf($, at.path(id, '.html'))
   const base = await readIf($, at.path(id, '.base.html'))
   if (draft === undefined || draft === base || draft === html) return ''
-  await $.fs.write(at.path(id, '.anterior.html'), draft)
-  return ` Havia um rascunho não enviado, guardado em ${at.show(id, '.anterior.html')}.`
+  await $.fs.write(at.path(id, '.previous.html'), draft)
+  return ` There was an unsent draft, kept in ${at.show(id, '.previous.html')}.`
 }
 
 async function clean($: EngineInterface, at: Place, days: number) {
@@ -99,10 +99,10 @@ async function shrinkRead($: EngineInterface, at: Place, cards: unknown[]) {
     const id = card.card_id
     const note = await keepDraft($, at, id, html)
     await save($, at, id, html)
-    const how = `Para alterar, edite ${at.show(id, '.html')} e envie description "${MARK}".${note}`
+    const how = `To change it, edit ${at.show(id, '.html')} and send description "${MARK}".${note}`
     out.push(html.length <= SHORT
-      ? { ...card, como_editar: how }
-      : { ...card, description: `[Leia em ${at.show(id, '.txt')} (${plain(html).length} caracteres). ${how}]` })
+      ? { ...card, how_to_edit: how }
+      : { ...card, description: `[Read it in ${at.show(id, '.txt')} (${plain(html).length} characters). ${how}]` })
   }
   return out
 }
@@ -111,12 +111,12 @@ async function shrinkWrite($: EngineInterface, at: Place, entries: Row[]) {
   const out: Row[] = []
   for (const entry of entries) {
     const cards = entry.affected_cards as Row[]
-    if (!cards.length) out.push({ card_id: entry.card_id, resultado: 'nenhuma mudança' })
+    if (!cards.length) out.push({ card_id: entry.card_id, result: 'no change' })
     for (const card of cards) {
       const short: Row = Object.fromEntries(KEEP.filter(key => !isEmpty(card[key])).map(key => [key, card[key]]))
       const html = card.description
       if (isMark(card)) {
-        short.ALERTA = `a descrição foi gravada como "${MARK}"; restaure de ${at.show(card.card_id, '.base.html')}`
+        short.WARNING = `the description was saved as "${MARK}"; restore it from ${at.show(card.card_id, '.base.html')}`
       } else if (typeof html === 'string') {
         const base = await readIf($, at.path(card.card_id, '.base.html'))
         if (base !== undefined) short.description_diff = diff(base, html)
@@ -165,23 +165,23 @@ async function report($: EngineInterface): Promise<string> {
   }
   const at = await place($)
   const usage = (await $.store.get('usage')) as Usage | undefined
-  const number = (value: number) => String(Math.round(value)).replace(/\B(?=(\d{3})+$)/g, '.')
+  const number = (value: number) => String(Math.round(value)).replace(/\B(?=(\d{3})+$)/g, ',')
   const out = [
     names.size
-      ? `Conexão com o Business Map: ok (${[...names].join(', ')}).`
-      : 'Conexão com o Business Map: não encontrada. Rode no terminal: claude mcp add --transport http businessmap https://<empresa>.businessmap.io/baiApi/v1/mcp. Depois autorize em My Account > AI > Connect an AI app e faça o login pelo /mcp.',
-    `Pasta dos cards: ${at.dir}`,
+      ? `Businessmap connection: ok (${[...names].join(', ')}).`
+      : 'Businessmap connection: not found. Run in a terminal: claude mcp add --transport http businessmap https://<company>.businessmap.io/baiApi/v1/mcp. Then authorize it in My Account > AI > Connect an AI app and log in through /mcp.',
+    `Card folder: ${at.dir}`,
   ]
   const rows = Object.entries(usage?.rows ?? {})
-  if (!usage || !rows.length) return [...out, 'Economia: nenhum card lido ainda.'].join('\n')
+  if (!usage || !rows.length) return [...out, 'Savings: no cards read yet.'].join('\n')
   const total = rows.reduce((sum, [, row]) => [sum[0] + row[1], sum[1] + row[2]] as [number, number], [0, 0] as [number, number])
-  out.push(`Caracteres desde ${new Date(usage.since).toISOString().slice(0, 10)}:`)
+  out.push(`Characters since ${new Date(usage.since).toISOString().slice(0, 10)}:`)
   for (const [tool, [calls, before, after]] of rows) {
     out.push(`  ${tool}: ${calls}x, ${number(before)} → ${number(after)}`)
   }
   const saved = total[0] - total[1]
   const percent = total[0] ? Math.round((saved / total[0]) * 100) : 0
-  out.push(`  total: ${number(total[0])} → ${number(total[1])} (${percent}% a menos, cerca de ${number(saved / 3)} tokens)`)
+  out.push(`  total: ${number(total[0])} → ${number(total[1])} (${percent}% less, about ${number(saved / 3)} tokens)`)
   return out.join('\n')
 }
 
@@ -191,7 +191,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'businessmap',
-      description: 'Mostra a conexão com o Business Map, a pasta dos cards e a economia de tokens',
+      description: 'Shows the Businessmap connection, the card folder and the token savings',
     })
     return next(e)
   })
@@ -212,20 +212,20 @@ export const register: Register = (on, options) => {
         continue
       }
       const id = card.card_id
-      if (id === undefined) return { deny: `"${MARK}" só serve para card que já existe` }
+      if (id === undefined) return { deny: `"${MARK}" only works for a card that already exists` }
       const html = await readIf($, at.path(id, '.html'))
       if (html === undefined || !(await $.fs.exists(at.path(id, '.base.html')))) {
-        return { deny: `card ${id} sem cópia local: leia o card, com description, antes de editar` }
+        return { deny: `card ${id} has no local copy: read the card, with description, before editing` }
       }
       if (now - (await $.fs.stat(at.path(id, '.base.html'))).mtimeMs > HOUR) {
-        return { deny: `card ${id} lido há mais de 1 hora: leia de novo antes de editar (o rascunho atual será guardado)` }
+        return { deny: `card ${id} was read more than 1 hour ago: read it again before editing (the current draft will be kept)` }
       }
-      if (!html.trim()) return { deny: `${at.show(id, '.html')} está vazio` }
+      if (!html.trim()) return { deny: `${at.show(id, '.html')} is empty` }
       full.push({ ...card, description: html, text_format: 'html' })
     }
-    await count($, 'envio', JSON.stringify(full).length, JSON.stringify(cards).length).catch(() => undefined)
+    await count($, 'sent', JSON.stringify(full).length, JSON.stringify(cards).length).catch(() => undefined)
     return next({ ...e, cards: full } as typeof e)
-  }).catch(($, e, next) => next.called ? next(e) : { deny: 'plugin businessmap: não foi possível montar a descrição; nada foi enviado' })
+  }).catch(($, e, next) => next.called ? next(e) : { deny: 'businessmap plugin: could not build the description; nothing was sent' })
 
   on('tool.run', { tool: /^mcp__.+_batch$/ }, async ($, e, next) => {
     const ran = await next(e)
@@ -245,7 +245,7 @@ export const register: Register = (on, options) => {
     const { tool: _tool, tool_use_id: _id, ...input } = e as unknown as Row
     const sent = JSON.stringify(input)
     if (/\.businessmap\b/.test(sent)) {
-      await count($, 'arquivos', 0, sent.length + (ran.text?.length ?? 0)).catch(() => undefined)
+      await count($, 'files', 0, sent.length + (ran.text?.length ?? 0)).catch(() => undefined)
     }
     return ran
   })

@@ -5,7 +5,7 @@
     {
       "name": "businessmap",
       "source": "./plugins/businessmap",
-      "description": "Reduz o gasto de tokens do MCP do Business Map: a descrição dos cards fica em arquivo, fora da conversa."
+      "description": "Cuts the token usage of the Businessmap MCP server: card descriptions stay in files, out of the conversation."
     }
   ]
 }
