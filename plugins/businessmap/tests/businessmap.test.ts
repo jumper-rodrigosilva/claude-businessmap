@@ -30,11 +30,17 @@ function world(on: On, root = '/proj') {
   on('fs.stat', (_, e) => ({
     value: { kind: 'file', size: 1, mtimeMs: files.get(e.path)?.at ?? 0, isLink: false, version: 1 },
   }))
-  on('fs.list', (_, e) => ({
-    value: [...files].filter(([path]) => path.startsWith(`${e.path}/`)).map(([path, file]) => ({
-      name: path.slice((e.path ?? '').length + 1), kind: 'file', size: 1, mtimeMs: file.at, isLink: false,
-    })),
-  }))
+  on('fs.list', (_, e) => {
+    const entries = new Map<string, any>()
+    for (const [path, file] of files) {
+      if (!path.startsWith(`${e.path}/`)) continue
+      const [name = '', ...rest] = path.slice((e.path ?? '').length + 1).split('/')
+      entries.set(name, rest.length
+        ? { name, kind: 'directory', size: 0, mtimeMs: 0, isLink: false }
+        : { name, kind: 'file', size: 1, mtimeMs: file.at, isLink: false })
+    }
+    return { value: [...entries.values()] }
+  })
   on('tool.run', (_, e) => {
     sent.push(e as unknown as Record<string, unknown>)
     const text = JSON.stringify(answers.shift() ?? 'ok')
@@ -52,10 +58,10 @@ test('reading keeps the description in files, outside git', async ($, on) => {
   answers.push({ cards: [{ card_id: 7, title: 'T', description: HTML }] })
   const { cards } = await run($, read, { card_ids: [7] })
   expect(cards[0].title).toBe('T')
-  expect(cards[0].description).toMatch(/\.businessmap\/7\.txt/)
+  expect(cards[0].description).toMatch(/\.businessmap\/7\/card\.txt/)
   expect(cards[0].description.length < 260).toBe(true)
-  expect(files.get('/proj/.businessmap/7.html')?.text).toBe(HTML)
-  expect(files.get('/proj/.businessmap/7.txt')?.text).toMatch(/- First café & ok\n- Second/)
+  expect(files.get('/proj/.businessmap/7/card.html')?.text).toBe(HTML)
+  expect(files.get('/proj/.businessmap/7/card.txt')?.text).toMatch(/- First café & ok\n- Second/)
   expect(files.get('/proj/.businessmap/.gitignore')?.text).toBe('*\n')
 })
 
@@ -71,13 +77,13 @@ test('windows paths', async ($, on) => {
   const { files, answers } = world(on, 'C:\\Users\\ana\\proj')
   answers.push({ cards: [{ card_id: 7, description: HTML }] })
   await run($, read, { card_ids: [7] })
-  expect([...files.keys()].join(' ')).toMatch(/7\.html/)
+  expect([...files.keys()].join(' ')).toMatch(/7\/card\.html/)
 })
 
 test('@file sends the edited file, whatever the connection is called', async ($, on) => {
   const { files, sent } = world(on)
-  files.set('/proj/.businessmap/7.html', { text: '<p>new</p>', at: NOW })
-  files.set('/proj/.businessmap/7.base.html', { text: '<p>old</p>', at: NOW - 1000 })
+  files.set('/proj/.businessmap/7/card.html', { text: '<p>new</p>', at: NOW })
+  files.set('/proj/.businessmap/7/base.html', { text: '<p>old</p>', at: NOW - 1000 })
   const ran = await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }, { card_id: 8, title: 'x' }] })
   expect(ran.deny).toBe(undefined)
   expect(sent[0]?.cards).toEqual([{ card_id: 7, description: '<p>new</p>', text_format: 'html' }, { card_id: 8, title: 'x' }])
@@ -86,8 +92,8 @@ test('@file sends the edited file, whatever the connection is called', async ($,
 test('@file is refused without a copy, with an old copy and on a new card', async ($, on) => {
   const { files, sent } = world(on)
   expect((await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }] })).deny).toMatch(/read the card/)
-  files.set('/proj/.businessmap/7.html', { text: '<p>new</p>', at: NOW })
-  files.set('/proj/.businessmap/7.base.html', { text: '<p>old</p>', at: NOW - 2 * 3_600_000 })
+  files.set('/proj/.businessmap/7/card.html', { text: '<p>new</p>', at: NOW })
+  files.set('/proj/.businessmap/7/base.html', { text: '<p>old</p>', at: NOW - 2 * 3_600_000 })
   expect((await $.tool.call({ tool: update, cards: [{ card_id: 7, description: '@file' }] })).deny).toMatch(/1 hour/)
   const create = 'mcp__businessmap__create_card_batch'
   expect((await $.tool.call({ tool: create, cards: [{ title: 'n', description: '@file' }] })).deny).toMatch(/already exists/)
@@ -96,8 +102,8 @@ test('@file is refused without a copy, with an old copy and on a new card', asyn
 
 test('an update answers the main fields and what changed', async ($, on) => {
   const { files, answers } = world(on)
-  files.set('/proj/.businessmap/7.html', { text: '<p>a</p><p>c</p>', at: NOW })
-  files.set('/proj/.businessmap/7.base.html', { text: '<p>a</p><p>b</p>', at: NOW })
+  files.set('/proj/.businessmap/7/card.html', { text: '<p>a</p><p>c</p>', at: NOW })
+  files.set('/proj/.businessmap/7/base.html', { text: '<p>a</p><p>b</p>', at: NOW })
   answers.push([
     { card_id: 7, affected_cards: [{ card_id: 7, title: 'T', color: 'x', size: null, description: '<p>a</p><p>c</p>' }] },
     { card_id: 8, affected_cards: [] },
@@ -107,28 +113,61 @@ test('an update answers the main fields and what changed', async ($, on) => {
   expect(out[0]).toEqual({ card_id: 7, title: 'T', description_diff: '-<p>b</p>\n+<p>c</p>' })
   expect(out[1].result).toBe('no change')
   expect(out[2].WARNING).toMatch(/restore/)
-  expect(files.get('/proj/.businessmap/7.base.html')?.text).toBe('<p>a</p><p>c</p>')
+  expect(files.get('/proj/.businessmap/7/base.html')?.text).toBe('<p>a</p><p>c</p>')
 })
 
 test('reading again keeps an unsent draft', async ($, on) => {
   const { files, answers } = world(on)
-  files.set('/proj/.businessmap/7.html', { text: 'draft', at: NOW })
-  files.set('/proj/.businessmap/7.base.html', { text: 'before', at: NOW })
+  files.set('/proj/.businessmap/7/card.html', { text: 'draft', at: NOW })
+  files.set('/proj/.businessmap/7/base.html', { text: 'before', at: NOW })
   answers.push({ cards: [{ card_id: 7, description: HTML }] })
   const { cards } = await run($, read, { card_ids: [7] })
-  expect(cards[0].description).toMatch(/7\.previous\.html/)
-  expect(files.get('/proj/.businessmap/7.previous.html')?.text).toBe('draft')
+  expect(cards[0].description).toMatch(/7\/previous\.html/)
+  expect(files.get('/proj/.businessmap/7/previous.html')?.text).toBe('draft')
+})
+
+test('moving a card keeps an unsent draft in place', async ($, on) => {
+  const { files, answers } = world(on)
+  files.set('/proj/.businessmap/7/card.html', { text: '<p>draft</p>', at: NOW })
+  files.set('/proj/.businessmap/7/base.html', { text: '<p>a</p>', at: NOW - 1000 })
+  answers.push([{ card_id: 7, affected_cards: [{ card_id: 7, column_id: 5, description: '<p>a</p>' }] }])
+  const [card] = await run($, 'mcp__businessmap__move_card_batch', { cards: [{ card_id: 7, column_id_to_move_to: 5 }] })
+  expect(card.draft).toMatch(/unsent draft in .*7\/card\.html/)
+  expect(files.get('/proj/.businessmap/7/card.html')?.text).toBe('<p>draft</p>')
+  expect(files.has('/proj/.businessmap/7/previous.html')).toBe(false)
+})
+
+test('a draft is set aside when the description changed in Businessmap', async ($, on) => {
+  const { files, answers } = world(on)
+  files.set('/proj/.businessmap/7/card.html', { text: '<p>draft</p>', at: NOW })
+  files.set('/proj/.businessmap/7/base.html', { text: '<p>a</p>', at: NOW })
+  answers.push([{ card_id: 7, affected_cards: [{ card_id: 7, description: '<p>b</p>' }] }])
+  const [card] = await run($, 'mcp__businessmap__move_card_batch', { cards: [{ card_id: 7, column_id_to_move_to: 5 }] })
+  expect(card.draft).toMatch(/7\/previous\.html/)
+  expect(files.get('/proj/.businessmap/7/previous.html')?.text).toBe('<p>draft</p>')
+  expect(files.get('/proj/.businessmap/7/card.html')?.text).toBe('<p>b</p>')
+})
+
+test('a sent draft is replaced by what Businessmap saved', async ($, on) => {
+  const { files, answers } = world(on)
+  files.set('/proj/.businessmap/7/card.html', { text: '<p>new</p>', at: NOW })
+  files.set('/proj/.businessmap/7/base.html', { text: '<p>old</p>', at: NOW })
+  answers.push([{ card_id: 7, affected_cards: [{ card_id: 7, description: '<p id="1">new</p>' }] }])
+  const [card] = await run($, update, { cards: [{ card_id: 7, description: '<p>new</p>' }] })
+  expect(card.draft).toBe(undefined)
+  expect(files.has('/proj/.businessmap/7/previous.html')).toBe(false)
+  expect(files.get('/proj/.businessmap/7/card.html')?.text).toBe('<p id="1">new</p>')
 })
 
 test('cleans only cards idle for more than 7 days', async ($, on) => {
   const { files, answers } = world(on)
   const put = (name: string, days: number) => files.set(`/proj/.businessmap/${name}`, { text: 'x', at: NOW - days * DAY })
-  put('1.html', 8), put('1.base.html', 9), put('2.html', 6), put('2.base.html', 20), put('notes.md', 90)
+  put('1/card.html', 8), put('1/base.html', 9), put('2/card.html', 6), put('2/base.html', 20)
+  put('3/card.html', 9), put('3/mine.md', 90), put('4.html', 8), put('5.base.html', 6), put('notes.md', 90)
   answers.push({ cards: [{ card_id: 7, description: HTML }] })
   await run($, read, { card_ids: [7] })
-  const names = [...files.keys()].map(path => path.split('/').pop())
-  expect(names.includes('1.html') || names.includes('1.base.html')).toBe(false)
-  expect(names.includes('2.html') && names.includes('2.base.html') && names.includes('notes.md')).toBe(true)
+  const left = [...files.keys()].map(path => path.replace('/proj/.businessmap/', '')).filter(name => !/^(7\/|\.git)/.test(name))
+  expect(left.sort()).toEqual(['2/base.html', '2/card.html', '3/mine.md', '5.base.html', 'notes.md'])
 })
 
 test('another server with a _batch tool is left alone', async ($, on) => {

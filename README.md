@@ -39,11 +39,20 @@ Nothing: ask to read, edit or move cards as usual.
 - **Moving and other changes:** the response contains only the main fields.
 
 ## The files
-The `.businessmap/` folder is created on first use and is kept out of git from the start. On every read, the plugin deletes the copies of cards that have been idle for more than 7 days. The `keepDays` plugin option sets this limit.
+The `.businessmap/` folder is created on first use and is kept out of git from the start. Each card has its own folder:
+
+| File | What it is |
+|---|---|
+| `<id>/card.txt` | The description as plain text, to read |
+| `<id>/card.html` | The description to edit and send |
+| `<id>/base.html` | The description as it is in Businessmap |
+| `<id>/previous.html` | An unsent draft that was set aside, if there is one |
+
+On every read, the plugin deletes the copies of cards that have been idle for more than 7 days. The `keepDays` plugin option sets this limit.
 
 ## Safeguards
 - A card must have been read less than 1 hour ago to be edited through the file. This avoids overwriting someone else's change.
-- Reading a card again does not lose an unsent draft: it is kept in `<id>.previous.html`.
+- Reading or moving a card leaves an unsent draft in place. If the description changed in Businessmap in the meantime, the draft goes to `<id>/previous.html`.
 - If the plugin fails during a read, the original Businessmap response goes through untouched.
 
 ## Development

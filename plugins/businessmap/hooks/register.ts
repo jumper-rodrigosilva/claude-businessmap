@@ -10,7 +10,13 @@ const MARK = '@file'
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 const SHORT = 500
-const CARD_FILE = /^(\d+)(?:\.(?:base|previous))?\.(?:html|txt)$/
+const HTML = 'card.html'
+const TEXT = 'card.txt'
+const BASE = 'base.html'
+const PREVIOUS = 'previous.html'
+const CARD_FILES = [HTML, TEXT, BASE, PREVIOUS]
+const CARD_FOLDER = /^\d+$/
+const OLD_CARD_FILE = /^\d+(?:\.(?:base|previous))?\.(?:html|txt)$/
 const KEEP = [
   'card_id', 'title', 'column_id', 'lane_id', 'owner_user_id', 'co_owner_ids',
   'size', 'deadline', 'is_blocked', 'revision', 'last_modified',
@@ -24,14 +30,14 @@ async function place($: EngineInterface) {
   const root = await $.session.root()
   const dir = `${root.replace(/[\\/]$/, '')}/${FOLDER}`
   const shown = (await $.session.cwd()) === root ? FOLDER : dir
-  const file = (base: string, id: unknown, suffix: string) => {
-    if (!/^\d+$/.test(String(id))) throw new Error(`invalid card_id: ${String(id)}`)
-    return `${base}/${String(id)}${suffix}`
+  const file = (base: string, id: unknown, name: string) => {
+    if (!CARD_FOLDER.test(String(id))) throw new Error(`invalid card_id: ${String(id)}`)
+    return `${base}/${String(id)}/${name}`
   }
   return {
     dir,
-    path: (id: unknown, suffix: string) => file(dir, id, suffix),
-    show: (id: unknown, suffix: string) => file(shown, id, suffix),
+    path: (id: unknown, name: string) => file(dir, id, name),
+    show: (id: unknown, name: string) => file(shown, id, name),
   }
 }
 
@@ -48,33 +54,28 @@ async function setUp($: EngineInterface, at: Place) {
   $.ui.toast(`Businessmap: the cards you read are saved in ${FOLDER}/, outside git. See /businessmap.`)
 }
 
-async function save($: EngineInterface, at: Place, id: unknown, html: string) {
-  await $.fs.write(at.path(id, '.txt'), plain(html))
-  await $.fs.write(at.path(id, '.html'), html)
-  await $.fs.write(at.path(id, '.base.html'), html)
-}
-
-async function keepDraft($: EngineInterface, at: Place, id: unknown, html: string): Promise<string> {
-  const draft = await readIf($, at.path(id, '.html'))
-  const base = await readIf($, at.path(id, '.base.html'))
-  if (draft === undefined || draft === base || draft === html) return ''
-  await $.fs.write(at.path(id, '.previous.html'), draft)
-  return ` There was an unsent draft, kept in ${at.show(id, '.previous.html')}.`
+async function save($: EngineInterface, at: Place, id: unknown, html: string, sent?: unknown): Promise<string> {
+  const draft = await readIf($, at.path(id, HTML))
+  const base = await readIf($, at.path(id, BASE))
+  const isPending = draft !== undefined && ![base, html, sent].includes(draft)
+  await $.fs.write(at.path(id, TEXT), plain(html))
+  await $.fs.write(at.path(id, BASE), html)
+  if (isPending && base === html) return `There is an unsent draft in ${at.show(id, HTML)}.`
+  if (isPending) await $.fs.write(at.path(id, PREVIOUS), draft)
+  if (draft !== html) await $.fs.write(at.path(id, HTML), html)
+  return isPending ? `There was an unsent draft, kept in ${at.show(id, PREVIOUS)}.` : ''
 }
 
 async function clean($: EngineInterface, at: Place, days: number) {
-  const groups = new Map<string, { names: string[]; last: number }>()
-  for (const entry of await $.fs.list(at.dir)) {
-    const id = entry.kind === 'file' ? CARD_FILE.exec(entry.name)?.[1] : undefined
-    if (!id) continue
-    const group = groups.get(id) ?? { names: [], last: 0 }
-    group.names.push(entry.name)
-    group.last = Math.max(group.last, entry.mtimeMs)
-    groups.set(id, group)
-  }
   const limit = (await $.clock.now()) - days * DAY
-  for (const { names, last } of groups.values()) {
-    if (last < limit) for (const name of names) await $.fs.remove(`${at.dir}/${name}`)
+  for (const entry of await $.fs.list(at.dir)) {
+    const path = `${at.dir}/${entry.name}`
+    if (entry.kind === 'file' && OLD_CARD_FILE.test(entry.name) && entry.mtimeMs < limit) await $.fs.remove(path)
+    if (entry.kind !== 'directory' || !CARD_FOLDER.test(entry.name)) continue
+    const files = await $.fs.list(path)
+    if (files.some(file => file.mtimeMs >= limit)) continue
+    for (const { name } of files) if (CARD_FILES.includes(name)) await $.fs.remove(`${path}/${name}`)
+    if (files.every(({ name }) => CARD_FILES.includes(name))) await $.fs.remove(path)
   }
 }
 
@@ -97,17 +98,16 @@ async function shrinkRead($: EngineInterface, at: Place, cards: unknown[]) {
       continue
     }
     const id = card.card_id
-    const note = await keepDraft($, at, id, html)
-    await save($, at, id, html)
-    const how = `To change it, edit ${at.show(id, '.html')} and send description "${MARK}".${note}`
+    const note = await save($, at, id, html)
+    const how = `To change it, edit ${at.show(id, HTML)} and send description "${MARK}". ${note}`.trim()
     out.push(html.length <= SHORT
       ? { ...card, how_to_edit: how }
-      : { ...card, description: `[Read it in ${at.show(id, '.txt')} (${plain(html).length} characters). ${how}]` })
+      : { ...card, description: `[Read it in ${at.show(id, TEXT)} (${plain(html).length} characters). ${how}]` })
   }
   return out
 }
 
-async function shrinkWrite($: EngineInterface, at: Place, entries: Row[]) {
+async function shrinkWrite($: EngineInterface, at: Place, entries: Row[], sent: Map<string, unknown>) {
   const out: Row[] = []
   for (const entry of entries) {
     const cards = entry.affected_cards as Row[]
@@ -116,11 +116,12 @@ async function shrinkWrite($: EngineInterface, at: Place, entries: Row[]) {
       const short: Row = Object.fromEntries(KEEP.filter(key => !isEmpty(card[key])).map(key => [key, card[key]]))
       const html = card.description
       if (isMark(card)) {
-        short.WARNING = `the description was saved as "${MARK}"; restore it from ${at.show(card.card_id, '.base.html')}`
+        short.WARNING = `the description was saved as "${MARK}"; restore it from ${at.show(card.card_id, BASE)}`
       } else if (typeof html === 'string') {
-        const base = await readIf($, at.path(card.card_id, '.base.html'))
+        const base = await readIf($, at.path(card.card_id, BASE))
         if (base !== undefined) short.description_diff = diff(base, html)
-        await save($, at, card.card_id, html)
+        const note = await save($, at, card.card_id, html, sent.get(String(card.card_id)))
+        if (note) short.draft = note
       }
       out.push(short)
     }
@@ -144,14 +145,17 @@ function parse(text: string | undefined): unknown {
   }
 }
 
-async function shrink($: EngineInterface, payload: unknown, days: number): Promise<unknown> {
+async function shrink($: EngineInterface, payload: unknown, input: Row, days: number): Promise<unknown> {
   const read = isRow(payload) && Array.isArray(payload.cards) ? payload : undefined
   const isWrite = Array.isArray(payload) && payload.length > 0 &&
     payload.every(entry => isRow(entry) && Array.isArray(entry.affected_cards))
   if (!read && !isWrite) return undefined
   const at = await place($)
   await setUp($, at)
-  if (!read) return shrinkWrite($, at, payload as Row[])
+  if (!read) {
+    const cards = Array.isArray(input.cards) ? input.cards.filter(isRow) : []
+    return shrinkWrite($, at, payload as Row[], new Map(cards.map(card => [String(card.card_id), card.description])))
+  }
   const cards = await shrinkRead($, at, read.cards as unknown[])
   await clean($, at, days).catch(() => undefined)
   return { ...read, cards }
@@ -213,14 +217,14 @@ export const register: Register = (on, options) => {
       }
       const id = card.card_id
       if (id === undefined) return { deny: `"${MARK}" only works for a card that already exists` }
-      const html = await readIf($, at.path(id, '.html'))
-      if (html === undefined || !(await $.fs.exists(at.path(id, '.base.html')))) {
+      const html = await readIf($, at.path(id, HTML))
+      if (html === undefined || !(await $.fs.exists(at.path(id, BASE)))) {
         return { deny: `card ${id} has no local copy: read the card, with description, before editing` }
       }
-      if (now - (await $.fs.stat(at.path(id, '.base.html'))).mtimeMs > HOUR) {
+      if (now - (await $.fs.stat(at.path(id, BASE))).mtimeMs > HOUR) {
         return { deny: `card ${id} was read more than 1 hour ago: read it again before editing (the current draft will be kept)` }
       }
-      if (!html.trim()) return { deny: `${at.show(id, '.html')} is empty` }
+      if (!html.trim()) return { deny: `${at.show(id, HTML)} is empty` }
       full.push({ ...card, description: html, text_format: 'html' })
     }
     await count($, 'sent', JSON.stringify(full).length, JSON.stringify(cards).length).catch(() => undefined)
@@ -233,7 +237,7 @@ export const register: Register = (on, options) => {
     const blocks = blocksOf(ran.result, ran.text)
     if (blocks.length !== 1 || blocks[0]?.type !== 'text') return ran
     const original = blocks[0].text ?? ''
-    const short = await shrink($, parse(original), days).catch(() => undefined)
+    const short = await shrink($, parse(original), e as unknown as Row, days).catch(() => undefined)
     if (short === undefined) return ran
     const text = JSON.stringify(short)
     await count($, e.tool.split('__').pop() ?? e.tool, original.length, text.length).catch(() => undefined)
