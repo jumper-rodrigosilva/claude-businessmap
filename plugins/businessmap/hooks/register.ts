@@ -16,6 +16,7 @@ const BASE = 'base.html'
 const PREVIOUS = 'previous.html'
 const CARD_FILES = [HTML, TEXT, BASE, PREVIOUS]
 const CARD_FOLDER = /^\d+$/
+const CARD_PATH = /\.businessmap[\\/]+\d+\b/
 const OLD_CARD_FILE = /^\d+(?:\.(?:base|previous))?\.(?:html|txt)$/
 const KEEP = [
   'card_id', 'title', 'column_id', 'lane_id', 'owner_user_id', 'co_owner_ids',
@@ -248,7 +249,7 @@ export const register: Register = (on, options) => {
     const ran = await next(e)
     const { tool: _tool, tool_use_id: _id, ...input } = e as unknown as Row
     const sent = JSON.stringify(input)
-    if (/\.businessmap\b/.test(sent)) {
+    if (CARD_PATH.test(sent)) {
       await count($, 'files', 0, sent.length + (ran.text?.length ?? 0)).catch(() => undefined)
     }
     return ran

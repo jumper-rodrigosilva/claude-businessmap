@@ -188,6 +188,17 @@ test('/businessmap shows the connection and the savings', async ($, on) => {
   expect(text).toMatch(/get_card_details_batch: 1x/)
 })
 
+test('only commands on a card folder count as files', async ($, on) => {
+  world(on)
+  on('tool.list', () => ({ value: [] }))
+  const bash = (command: string) => $.tool.run({ tool: 'Bash', tool_use_id: 't', command } as any)
+  await bash('cat .businessmap/7/card.txt')
+  await bash('type C:\\proj\\.businessmap\\7\\card.txt')
+  await bash('ls .businessmap')
+  const { text } = await $.command.run({ command: 'businessmap', args: '' } as any)
+  expect(text).toMatch(/files: 2x/)
+})
+
 test('text helpers', () => {
   expect(plain('<table><tr><td><p>a</p></td><td>b</td></tr></table>')).toBe('a | b\n')
   expect(plain('<a target="_blank" href="http://x">name</a> &#39;q&#x27;')).toBe("name (http://x) 'q'\n")

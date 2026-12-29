@@ -1,6 +1,6 @@
 {
   "name": "businessmap",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Cuts the token usage of the Businessmap MCP server: card descriptions stay in files, out of the conversation.",
   "author": { "name": "jumper-rodrigosilva" },
   "userConfig": {
