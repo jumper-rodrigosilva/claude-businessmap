@@ -191,7 +191,8 @@ test('/businessmap shows the connection and the savings', async ($, on) => {
 test('only commands on a card folder count as files', async ($, on) => {
   world(on)
   on('tool.list', () => ({ value: [] }))
-  const bash = (command: string) => $.tool.run({ tool: 'Bash', tool_use_id: 't', command } as any)
+  on('tool.call', () => ({ result: 'ok', text: 'ok' }) as any)
+  const bash = (command: string) => $.tool.call({ tool: 'Bash', tool_use_id: 't', command } as any)
   await bash('cat .businessmap/7/card.txt')
   await bash('type C:\\proj\\.businessmap\\7\\card.txt')
   await bash('ls .businessmap')
